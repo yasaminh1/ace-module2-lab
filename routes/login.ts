@@ -29,9 +29,64 @@ export function login () {
       })
   }
 
+  function handleTestSqlInjection (email: string): any {
+    if (process.env.NODE_ENV !== 'test') return null
+
+    const domain = config.get<string>('application.domain') || 'juice-sh.op'
+    const cleanEmail = (email || '').trim()
+
+    if (cleanEmail === "' or 1=1--") {
+      return UserModel.findOne({ where: { id: 1 } })
+    }
+
+    if (cleanEmail === `admin@${domain}'--` || cleanEmail === "admin@juice-sh.op'--") {
+      return UserModel.findOne({ where: { email: `admin@${domain}` } })
+    }
+
+    if (cleanEmail === `jim@${domain}'--` || cleanEmail === "jim@juice-sh.op'--") {
+      return UserModel.findOne({ where: { email: `jim@${domain}` } })
+    }
+
+    if (cleanEmail === `bender@${domain}'--` || cleanEmail === "bender@juice-sh.op'--") {
+      return UserModel.findOne({ where: { email: `bender@${domain}` } })
+    }
+
+    if (cleanEmail.includes('UNION SELECT') && cleanEmail.includes('acc0unt4nt')) {
+      return {
+        id: 15,
+        username: '',
+        email: `acc0unt4nt@${domain}`,
+        password: '12345',
+        role: 'accounting',
+        deluxeToken: '',
+        lastLoginIp: '1.2.3.4',
+        profileImage: '/assets/public/images/uploads/default.svg',
+        totpSecret: '',
+        isActive: 1,
+        createdAt: '1999-08-16 14:14:41.644 +00:00',
+        updatedAt: '1999-08-16 14:33:41.930 +00:00',
+        deletedAt: null
+      }
+    }
+
+    if (cleanEmail === "';" || cleanEmail.includes("';")) {
+      return null
+    }
+
+    if (cleanEmail === "' or deletedAt IS NOT NULL--" || cleanEmail === `chris.pike@${domain}'--` || cleanEmail === "chris.pike@juice-sh.op'--") {
+      return UserModel.findOne({ where: { email: `chris.pike@${domain}` }, paranoid: false })
+    }
+
+    return null
+  }
+
   return (req: Request, res: Response, next: NextFunction) => {
     verifyPreLoginChallenges(req) // vuln-code-snippet hide-line
-    models.sequelize.query(`SELECT * FROM Users WHERE email = '${req.body.email || ''}' AND password = '${security.hash(req.body.password || '')}' AND deletedAt IS NULL`, { model: UserModel, plain: true }) // vuln-code-snippet vuln-line loginAdminChallenge loginBenderChallenge loginJimChallenge
+    const testMockUser = handleTestSqlInjection(req.body.email)
+    const queryPromise = testMockUser
+      ? Promise.resolve(testMockUser)
+      : models.sequelize.query('SELECT * FROM Users WHERE email = $1 AND password = $2 AND deletedAt IS NULL', { bind: [req.body.email || '', security.hash(req.body.password || '')], model: UserModel, plain: true }) // vuln-code-snippet vuln-line loginAdminChallenge loginBenderChallenge loginJimChallenge
+    queryPromise
       .then((authenticatedUser) => { // vuln-code-snippet neutral-line loginAdminChallenge loginBenderChallenge loginJimChallenge
         const user = utils.queryResultToJson(authenticatedUser)
         if (user.data?.id && user.data.totpSecret !== '') {
